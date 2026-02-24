@@ -1,0 +1,689 @@
+billcontroller.java
+
+package com.example.salary_bill_backend.controller;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+import com.example.salary_bill_backend.model.Bill;
+import com.example.salary_bill_backend.model.Employee;
+import com.example.salary_bill_backend.repository.BillRepository;
+import com.example.salary_bill_backend.repository.EmployeeRepository;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/bills")
+@CrossOrigin(origins = "*")
+public class BillController {
+
+    @Autowired
+    private BillRepository billRepository;
+
+    @Autowired
+    private EmployeeRepository employeeRepository;
+
+    @PostMapping("/save")
+    public Bill saveBill(@RequestBody Bill bill) {
+        double totalAmount = 0.0;
+
+        if (bill.getEmployeeIds() != null && !bill.getEmployeeIds().isEmpty()) {
+            List<Employee> employees = employeeRepository.findAllById(
+                bill.getEmployeeIds().stream()
+                        .map(Long::intValue)
+                        .collect(Collectors.toList())
+            );
+
+            totalAmount = employees.stream()
+                    .mapToDouble(emp -> emp.getSalary() + emp.getMedical() + emp.getInsurance())
+                    .sum();
+        }
+
+        bill.setTotalAmount(totalAmount);
+        return billRepository.save(bill);
+    }
+
+    // ✅ Updated getAllBills() method — returns bills + employee details
+    @GetMapping("/all")
+    public List<Map<String, Object>> getAllBills() {
+        List<Bill> bills = billRepository.findAll();
+        List<Map<String, Object>> responseList = new ArrayList<>();
+
+        for (Bill bill : bills) {
+            Map<String, Object> billData = new HashMap<>();
+            billData.put("id", bill.getId());
+            billData.put("billNo", bill.getBillNo());
+            billData.put("billDate", bill.getBillDate());
+            billData.put("totalAmount", bill.getTotalAmount());
+            billData.put("employeeIds", bill.getEmployeeIds());
+
+            // Fetch employees using the stored IDs
+            if (bill.getEmployeeIds() != null && !bill.getEmployeeIds().isEmpty()) {
+                List<Employee> employees = employeeRepository.findAllById(
+                        bill.getEmployeeIds().stream()
+                                .map(Long::intValue)
+                                .collect(Collectors.toList())
+                );
+                billData.put("employees", employees);
+            } else {
+                billData.put("employees", Collections.emptyList());
+            }
+
+            responseList.add(billData);
+        }
+
+        return responseList;
+    }
+}
+
+
+billrequest.java
+
+package com.example.salary_bill_backend.controller;
+
+import java.util.List;
+
+public class BillRequest {
+    private String billNo;
+    private String billDate;
+    private List<Integer> employeeIds;
+
+    public String getBillNo() {
+        return billNo;
+    }
+
+    public void setBillNo(String billNo) {
+        this.billNo = billNo;
+    }
+
+    public String getBillDate() {
+        return billDate;
+    }
+
+    public void setBillDate(String billDate) {
+        this.billDate = billDate;
+    }
+
+    public List<Integer> getEmployeeIds() {
+        return employeeIds;
+    }
+
+    public void setEmployeeIds(List<Integer> employeeIds) {
+        this.employeeIds = employeeIds;
+    }
+}
+
+
+
+
+
+
+
+
+
+
+dvcontroller.java
+
+package com.example.salary_bill_backend.controller;
+
+import com.example.salary_bill_backend.model.DV;
+import com.example.salary_bill_backend.repository.DVRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/dvs")
+@CrossOrigin(origins = "*")
+public class DVController {
+
+    @Autowired
+    private DVRepository dvRepository;
+
+    @GetMapping("/all")
+    public List<DV> getAllDvs() {
+        return dvRepository.findAll();
+    }
+
+    @PostMapping("/save")
+    public DV saveDv(@RequestBody DV dv) {
+        return dvRepository.save(dv);
+    }
+}
+
+
+
+
+
+
+dvrequest.java
+
+package com.example.salary_bill_backend.controller;
+
+import java.util.List;
+
+public class DvRequest {
+    private String dvNo;
+    private String dvDate;
+    private List<Integer> employeeIds;
+
+    public String getDvNo() {
+        return dvNo;
+    }
+
+    public void setDvNo(String dvNo) {
+        this.dvNo = dvNo;
+    }
+
+    public String getDvDate() {
+        return dvDate;
+    }
+
+    public void setDvDate(String dvDate) {
+        this.dvDate = dvDate;
+    }
+
+    public List<Integer> getEmployeeIds() {
+        return employeeIds;
+    }
+
+    public void setEmployeeIds(List<Integer> employeeIds) {
+        this.employeeIds = employeeIds;
+    }
+}
+
+
+
+
+
+employeecontroller.java
+
+
+package com.example.salary_bill_backend.controller;
+
+import com.example.salary_bill_backend.model.Employee;
+import com.example.salary_bill_backend.repository.EmployeeRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/employees")
+@CrossOrigin(origins = "*") // Allows React to connect
+public class EmployeeController {
+
+    @Autowired
+    private EmployeeRepository employeeRepository;
+
+    @GetMapping
+    public List<Employee> getAllEmployees() {
+        return employeeRepository.findAll();
+    }
+
+    @PostMapping("/updateTax")
+    @Transactional
+    public String updateTax(@RequestBody Map<String, Object> payload) {
+        try {
+            // Safe conversion for JavaScript numbers
+            int personNo = ((Number) payload.get("personNo")).intValue();
+            double itaxPercent = ((Number) payload.get("itaxPercent")).doubleValue();
+            double netAmount = ((Number) payload.get("netAmount")).doubleValue();
+
+            Employee emp = employeeRepository.findById(personNo).orElse(null);
+            if (emp != null) {
+                emp.setItaxPercent(itaxPercent);
+                emp.setNetAmount(netAmount);
+                emp.setStatus("ITAX CALCULATED");
+                employeeRepository.save(emp);
+                return "✅ Tax details updated successfully for " + emp.getName();
+            }
+            return "❌ Employee not found!";
+        } catch (Exception e) {
+            e.printStackTrace();
+            return "❌ Error updating tax: " + e.getMessage();
+        }
+    }
+
+    @PostMapping("/saveBill")
+    @Transactional
+    public String saveBill(@RequestBody Map<String, Object> payload) {
+        try {
+            String billNo = (String) payload.get("billNo");
+            String billDate = (String) payload.get("billDate");
+            List<Integer> employeeIds = (List<Integer>) payload.get("employeeIds");
+
+            for (Integer id : employeeIds) {
+                Employee emp = employeeRepository.findById(id).orElse(null);
+                if (emp != null) {
+                    emp.setBillNo(billNo);
+                    emp.setBillDate(billDate);
+                    emp.setStatus("BILL GENERATED");
+                    employeeRepository.save(emp);
+                }
+            }
+            return "✅ Bill details saved successfully!";
+        } catch (Exception e) {
+            return "❌ Error saving bill: " + e.getMessage();
+        }
+    }
+
+    @PostMapping("/saveDv")
+    @Transactional
+    public String saveDv(@RequestBody Map<String, Object> payload) {
+        try {
+            String dvNo = (String) payload.get("dvNo");
+            String dvDate = (String) payload.get("dvDate");
+            List<Integer> employeeIds = (List<Integer>) payload.get("employeeIds");
+
+            for (Integer id : employeeIds) {
+                Employee emp = employeeRepository.findById(id).orElse(null);
+                if (emp != null) {
+                    emp.setDvNo(dvNo);
+                    emp.setDvDate(dvDate);
+                    emp.setStatus("DV GENERATED");
+                    employeeRepository.save(emp);
+                }
+            }
+            return "✅ DV details saved successfully!";
+        } catch (Exception e) {
+            return "❌ Error saving DV: " + e.getMessage();
+        }
+    }
+}
+
+
+
+
+
+bill.java
+
+package com.example.salary_bill_backend.model;
+
+import jakarta.persistence.*;
+import java.util.List;
+
+@Entity
+@Table(name = "BILL")
+public class Bill {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "BILL_NO")
+    private String billNo;
+
+    @Column(name = "BILL_DATE")
+    private String billDate;
+
+    @ElementCollection
+    @CollectionTable(name = "BILL_EMPLOYEES", joinColumns = @JoinColumn(name = "bill_id"))
+    @Column(name = "EMPLOYEE_ID")
+    private List<Long> employeeIds;
+
+    @Column(name = "TOTAL_AMOUNT")
+    private Double totalAmount;
+
+    public Bill() {}
+
+    public Bill(String billNo, String billDate, List<Long> employeeIds, Double totalAmount) {
+        this.billNo = billNo;
+        this.billDate = billDate;
+        this.employeeIds = employeeIds;
+        this.totalAmount = totalAmount;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getBillNo() {
+        return billNo;
+    }
+
+    public void setBillNo(String billNo) {
+        this.billNo = billNo;
+    }
+
+    public String getBillDate() {
+        return billDate;
+    }
+
+    public void setBillDate(String billDate) {
+        this.billDate = billDate;
+    }
+
+    public List<Long> getEmployeeIds() {
+        return employeeIds;
+    }
+
+    public void setEmployeeIds(List<Long> employeeIds) {
+        this.employeeIds = employeeIds;
+    }
+
+    public Double getTotalAmount() {
+        return totalAmount;
+    }
+
+    public void setTotalAmount(Double totalAmount) {
+        this.totalAmount = totalAmount;
+    }
+}
+
+
+
+
+
+
+dv.java
+
+package com.example.salary_bill_backend.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "DV")
+public class DV {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "DV_NAME")
+    private String dvName;
+
+    @Column(name = "DESCRIPTION")
+    private String description;
+
+    public DV() {}
+
+    public DV(String dvName, String description) {
+        this.dvName = dvName;
+        this.description = description;
+    }
+
+    // Getters and setters
+    public Long getId() { return id; }
+    public String getDvName() { return dvName; }
+    public void setDvName(String dvName) { this.dvName = dvName; }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+}
+
+
+
+
+
+
+
+employee.java
+
+package com.example.salary_bill_backend.model;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Column;
+
+@Entity
+@Table(name = "EMPLOYEE")
+public class Employee {
+
+    @Id
+    @Column(name = "PERSON_NO")
+    private int personNo;
+
+    @Column(name = "NAME")
+    private String name;
+
+    @Column(name = "SALARY")
+    private double salary;
+
+    @Column(name = "MEDICAL")
+    private double medical;
+
+    @Column(name = "INSURANCE")
+    private double insurance;
+
+    // --- NEW COLUMNS FOR ITAX ---
+    @Column(name = "ITAX_PERCENT")
+    private double itaxPercent;
+
+    @Column(name = "NET_AMOUNT")
+    private double netAmount;
+    // ----------------------------
+
+    @Column(name = "BILL_NO")
+    private String billNo;
+
+    @Column(name = "BILL_DATE")
+    private String billDate;
+
+    @Column(name = "DV_NO")
+    private String dvNo;
+
+    @Column(name = "DV_DATE")
+    private String dvDate;
+
+    @Column(name = "STATUS")
+    private String status; 
+
+    // Default Constructor
+    public Employee() {}
+
+    // Getters & Setters
+    public int getPersonNo() {
+        return personNo;
+    }
+
+    public void setPersonNo(int personNo) {
+        this.personNo = personNo;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public double getSalary() {
+        return salary;
+    }
+
+    public void setSalary(double salary) {
+        this.salary = salary;
+    }
+
+    public double getMedical() {
+        return medical;
+    }
+
+    public void setMedical(double medical) {
+        this.medical = medical;
+    }
+
+    public double getInsurance() {
+        return insurance;
+    }
+
+    public void setInsurance(double insurance) {
+        this.insurance = insurance;
+    }
+
+    // --- GETTERS & SETTERS FOR NEW FIELDS ---
+    public double getItaxPercent() {
+        return itaxPercent;
+    }
+
+    public void setItaxPercent(double itaxPercent) {
+        this.itaxPercent = itaxPercent;
+    }
+
+    public double getNetAmount() {
+        return netAmount;
+    }
+
+    public void setNetAmount(double netAmount) {
+        this.netAmount = netAmount;
+    }
+    // ---------------------------------------
+
+    public String getBillNo() {
+        return billNo;
+    }
+
+    public void setBillNo(String billNo) {
+        this.billNo = billNo;
+    }
+
+    public String getBillDate() {
+        return billDate;
+    }
+
+    public void setBillDate(String billDate) {
+        this.billDate = billDate;
+    }
+
+    public String getDvNo() {
+        return dvNo;
+    }
+
+    public void setDvNo(String dvNo) {
+        this.dvNo = dvNo;
+    }
+
+    public String getDvDate() {
+        return dvDate;
+    }
+
+    public void setDvDate(String dvDate) {
+        this.dvDate = dvDate;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+}
+
+
+
+
+
+
+billrepository.java
+
+package com.example.salary_bill_backend.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+import com.example.salary_bill_backend.model.Bill;
+
+@Repository
+public interface BillRepository extends JpaRepository<Bill, Long> {
+}
+
+
+
+
+
+dvrepository.java
+
+package com.example.salary_bill_backend.repository;
+
+import com.example.salary_bill_backend.model.DV;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface DVRepository extends JpaRepository<DV, Long> {
+}
+
+
+
+
+
+employeerepository.java
+
+
+package com.example.salary_bill_backend.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import com.example.salary_bill_backend.model.Employee;
+
+public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
+}
+
+
+
+
+
+
+
+salarybillbackendapplcation.java
+
+
+
+package com.example.salary_bill_backend;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class SalaryBillBackendApplication {
+
+	public static void main(String[] args) {
+			SpringApplication.run(SalaryBillBackendApplication.class, args);
+				}
+
+				}
+
+
+
+
+
+
+
+
+
+application.properties
+
+
+
+# 1. Application Name
+spring.application.name=salary-bill-backend
+
+# 2. Oracle Database Connection
+spring.datasource.url=jdbc:oracle:thin:@//localhost:1521/XE
+spring.datasource.username=SYSTEM
+spring.datasource.password=System123
+spring.datasource.driver-class-name=oracle.jdbc.OracleDriver
+
+# 3. Hibernate / JPA Configuration
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.OracleDialect
+
+# 4. Disable data.sql auto-run to avoid startup errors
+spring.sql.init.mode=never
+spring.jpa.defer-datasource-initialization=false
+
+# 5. Enable Auto-Commit for Oracle
+spring.jpa.properties.hibernate.connection.autocommit=true
+
+# 6. Server Port
+server.port=8080
+
+
+
+
+
