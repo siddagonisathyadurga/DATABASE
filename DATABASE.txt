@@ -9,3 +9,215 @@ INSERT INTO EMPLOYEE (ID, PERSON_NO, NAME, SALARY, MEDICAL, INSURANCE, STATUS)
 VALUES (3, '1003', 'Mike Ross', 45000, 1500, 1000, 'Pending');
 
 COMMIT;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import React, { useState, useEffect } from "react";
+
+function ITaxPage() {
+  const [employees, setEmployees] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchEmployees();
+  }, []);
+
+  const fetchEmployees = () => {
+  fetch("http://localhost:8080/api/employees")
+    .then((res) => res.json())
+    .then((data) => {
+      const updatedData = data
+        .filter((emp) => !emp.billNo || emp.billNo.trim() === "")
+        .map(emp => {
+          const gross = (emp.salary || 0) + (emp.medical || 0) + (emp.insurance || 0);
+          
+          // 📌 THE FIX: Calculate the tax amount ONLY if it wasn't manually saved/provided.
+          // We use the existing itaxPercent to show what's in the DB.
+          const savedPercent = emp.itaxPercent || 0;
+          
+          // If the DB already has a netAmount, we derive the tax from it to keep it constant
+          const storedTax = emp.netAmount ? (gross - emp.netAmount) : (gross * savedPercent) / 100;
+
+          return {
+            ...emp,
+            taxAmount: storedTax, // Keep the exact value derived from Net Amount
+            netAmount: emp.netAmount || (gross - storedTax) // Use DB value if exists
+          };
+        });
+      setEmployees(updatedData);
+      setLoading(false);
+    })
+    .catch((err) => console.error("Error fetching employees:", err));
+};
+
+  const handlePercentChange = (personNo, newPercent) => {
+    setEmployees(prevEmployees => 
+      prevEmployees.map(emp => {
+        if (emp.personNo === personNo) {
+          const gross = emp.salary + emp.medical + emp.insurance;
+          const calculatedTax = (gross * newPercent) / 100;
+          return { 
+            ...emp, 
+            itaxPercent: newPercent, 
+            taxAmount: calculatedTax, 
+            netAmount: gross - calculatedTax 
+          };
+        }
+        return emp;
+      })
+    );
+  };
+
+  const handleManualTaxChange = (personNo, val) => {
+  const amount = parseFloat(val) || 0;
+  
+  setEmployees(prevEmployees => 
+    prevEmployees.map(emp => {
+      if (emp.personNo === personNo) {
+        const gross = emp.salary + emp.medical + emp.insurance;
+
+        // 📌 NEW VALIDATION: Prevent Tax from exceeding Gross
+        if (amount > gross) {
+          alert(`❌ Tax Amount (₹${amount}) cannot be greater than Gross Salary (₹${gross})`);
+          return emp; // Return original data without changes
+        }
+
+        // Calculate the NEW percentage based on your manual edit
+        const newPercent = gross > 0 ? (amount / gross) * 100 : 0;
+        
+        return { 
+          ...emp, 
+          taxAmount: amount, 
+          netAmount: gross - amount,
+          itaxPercent: parseFloat(newPercent.toFixed(2)) 
+        };
+      }
+      return emp;
+    })
+  );
+};
+
+ const handleSaveTax = (emp) => {
+    // This must match the Map<String, Object> keys in your Java Controller
+    const payload = {
+      personNo: emp.personNo,
+      itaxPercent: parseFloat(emp.itaxPercent),
+      netAmount: parseFloat(emp.netAmount)
+    };
+
+    // 1. Changed method to POST to match your @PostMapping in Java
+    // 2. Kept port 8080 as per your properties
+    fetch("http://localhost:8080/api/employees/updateTax", {
+      method: "POST", 
+      headers: { 
+        "Content-Type": "application/json" 
+      },
+      body: JSON.stringify(payload),
+    })
+      .then((res) => {
+        if (res.ok) {
+          // Your backend returns a String, not JSON, for this method
+          return res.text().then(text => alert(text));
+        } else {
+          alert("❌ Server rejected the request. Check if Person No exists.");
+        }
+      })
+      .catch((err) => {
+        console.error("Fetch error:", err);
+        alert("Network Error: Failed to connect to Backend.");
+      });
+  };
+
+  const thStyle = { backgroundColor: "#334155", color: "white", padding: "12px", textAlign: "center", fontSize: "0.85rem" };
+  const tdStyle = { padding: "12px", borderBottom: "1px solid #e2e8f0", textAlign: "center" };
+
+  return (
+    <div style={{ padding: "20px", fontFamily: "'Segoe UI', sans-serif" }}>
+      <div style={{ backgroundColor: "white", padding: "25px", borderRadius: "15px", boxShadow: "0 4px 15px rgba(0,0,0,0.05)" }}>
+        <h2 style={{ color: "#1e293b", marginBottom: "20px" }}>💰 ITAX & Net Salary Calculation</h2>
+        
+        {!loading && (
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={thStyle}>Person No</th>
+                <th style={thStyle}>Name</th>
+                <th style={thStyle}>Gross</th>
+                <th style={thStyle}>ITAX %</th>
+                <th style={thStyle}>Tax Amount</th>
+                <th style={thStyle}>Net Amount</th>
+                <th style={thStyle}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {employees.map((emp) => {
+                const standardPercents = [0, 5, 10, 15, 20, 25, 30];
+                // Check if the current calculated percent is in the standard list
+                // If not (like 8%), add it so the dropdown can display it
+                const currentOptions = standardPercents.includes(emp.itaxPercent) 
+                  ? standardPercents 
+                  : [...standardPercents, emp.itaxPercent].sort((a, b) => a - b);
+
+                return (
+                  <tr key={emp.personNo}>
+                    <td style={tdStyle}>{emp.personNo}</td>
+                    <td style={tdStyle}>{emp.name}</td>
+                    <td style={tdStyle}>₹{(emp.salary + emp.medical + emp.insurance).toLocaleString()}</td>
+                    <td style={tdStyle}>
+                      <select 
+                        value={emp.itaxPercent}
+                        onChange={(e) => handlePercentChange(emp.personNo, parseFloat(e.target.value))}
+                        style={{ padding: "6px", borderRadius: "4px" }}
+                      >
+                        {currentOptions.map(val => (
+                          <option key={val} value={val}>{val}%</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td style={tdStyle}>
+                      <input 
+                        type="number" 
+                        value={emp.taxAmount}
+                        onChange={(e) => handleManualTaxChange(emp.personNo, e.target.value)}
+                        style={{ width: "90px", textAlign: "center", fontWeight: "bold", color: "#e11d48" }}
+                      />
+                    </td>
+                    <td style={{ ...tdStyle, fontWeight: "bold", color: "#059669" }}>
+                      ₹{emp.netAmount.toLocaleString()}
+                    </td>
+                    <td style={tdStyle}>
+                      <button onClick={() => handleSaveTax(emp)} style={{ backgroundColor: "#10b981", color: "white", border: "none", padding: "8px 15px", borderRadius: "6px", cursor: "pointer" }}>
+                        Save
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default ITaxPage;
